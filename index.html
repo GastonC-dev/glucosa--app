@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f766e">
+  <title>Glucosa</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <h1 id="title">Glucosa</h1>
+  </header>
+
+  <main>
+    <!-- INICIO -->
+    <section id="view-inicio" class="view active">
+      <div class="quick">
+        <button class="big" data-open="meal">🍽️ Comida</button>
+        <button class="big" data-open="insulin">💉 Insulina</button>
+        <button class="big" data-open="reading">🩸 Medición</button>
+      </div>
+      <div id="pending"></div>
+      <h2>Hoy</h2>
+      <div id="today-summary" class="summary"></div>
+      <div id="today-chart" class="chart"></div>
+      <div id="today-list" class="list"></div>
+    </section>
+
+    <!-- HISTORIAL -->
+    <section id="view-historial" class="view">
+      <div class="daynav">
+        <button id="prev-day" aria-label="Día anterior">‹</button>
+        <input type="date" id="hist-date">
+        <button id="next-day" aria-label="Día siguiente">›</button>
+      </div>
+      <div id="hist-summary" class="summary"></div>
+      <div id="hist-chart" class="chart"></div>
+      <div id="hist-list" class="list"></div>
+    </section>
+
+    <!-- ANALISIS -->
+    <section id="view-analisis" class="view">
+      <div class="seg">
+        <label>Período
+          <select id="an-period">
+            <option value="7">Últimos 7 días</option>
+            <option value="14" selected>Últimos 14 días</option>
+            <option value="30">Últimos 30 días</option>
+            <option value="90">Últimos 90 días</option>
+          </select>
+        </label>
+      </div>
+      <div id="an-stats" class="summary"></div>
+      <h2>Promedio por día</h2>
+      <div id="an-daily" class="chart"></div>
+      <h2>Comidas que más subieron</h2>
+      <p class="hint">Suba = pico después de comer (actual, 1 h o 2 h) menos la glucosa previa.</p>
+      <div id="an-ranking" class="list"></div>
+      <h2>Comidas que menos subieron</h2>
+      <div id="an-best" class="list"></div>
+      <h2>Factores</h2>
+      <p class="hint">Suba promedio de las comidas marcadas con cada factor, comparada con las que no lo tienen.</p>
+      <div id="an-factors" class="list"></div>
+      <p class="disclaimer">Estos datos son para observar patrones y conversarlos con tu médico. No son una indicación de tratamiento.</p>
+    </section>
+
+    <!-- AJUSTES -->
+    <section id="view-ajustes" class="view">
+      <h2>Rango objetivo</h2>
+      <p class="hint">Valores por defecto 70–180 mg/dL. Ajustalos a lo que te indique tu médico.</p>
+      <div class="row2">
+        <label>Mínimo (mg/dL)<input type="number" id="set-low" inputmode="numeric"></label>
+        <label>Máximo (mg/dL)<input type="number" id="set-high" inputmode="numeric"></label>
+      </div>
+      <button id="save-settings">Guardar rango</button>
+
+      <h2>Exportar</h2>
+      <button id="export-csv">Descargar CSV (para el médico)</button>
+      <button id="export-json">Copia de seguridad completa (con fotos)</button>
+
+      <h2>Restaurar</h2>
+      <p class="hint">Importa una copia de seguridad. Los registros con el mismo identificador se reemplazan.</p>
+      <input type="file" id="import-json" accept="application/json,.json">
+
+      <h2>Acerca de</h2>
+      <p class="hint">Todos los datos quedan guardados solo en este celular. Hacé una copia de seguridad de vez en cuando.</p>
+      <p class="hint" id="version"></p>
+    </section>
+  </main>
+
+  <nav class="tabs">
+    <button data-view="inicio" class="active">Inicio</button>
+    <button data-view="historial">Historial</button>
+    <button data-view="analisis">Análisis</button>
+    <button data-view="ajustes">Ajustes</button>
+  </nav>
+
+  <!-- FORMULARIO -->
+  <dialog id="form-dialog">
+    <form id="entry-form" method="dialog">
+      <h2 id="form-title">Nueva comida</h2>
+      <input type="hidden" name="id">
+      <input type="hidden" name="kind">
+
+      <div class="f-meal">
+        <label>¿Qué comiste?<textarea name="desc" rows="2" placeholder="Ej: 2 empanadas de carne y ensalada"></textarea></label>
+        <label>Tipo
+          <select name="mealType">
+            <option>Desayuno</option><option>Almuerzo</option><option>Merienda</option>
+            <option>Cena</option><option>Colación</option>
+          </select>
+        </label>
+        <div class="photo-row">
+          <label class="photo-btn">📷 Foto<input type="file" name="photo" accept="image/*" capture="environment" hidden></label>
+          <img id="photo-preview" alt="" hidden>
+          <button type="button" id="photo-remove" class="link" hidden>Quitar foto</button>
+        </div>
+        <div class="row2">
+          <label>Glucosa previa<input type="number" name="gBefore" inputmode="numeric" placeholder="mg/dL"></label>
+          <label>Glucosa actual<input type="number" name="gNow" inputmode="numeric" placeholder="mg/dL"></label>
+        </div>
+        <div class="row2">
+          <label>A 1 h<input type="number" name="g1h" inputmode="numeric" placeholder="mg/dL"></label>
+          <label>A 2 h<input type="number" name="g2h" inputmode="numeric" placeholder="mg/dL"></label>
+        </div>
+        <label>Carbohidratos estimados (g, opcional)<input type="number" name="carbs" inputmode="numeric"></label>
+        <fieldset class="tags">
+          <legend>Factores (opcional)</legend>
+          <label><input type="checkbox" name="tag" value="Ejercicio"> Ejercicio</label>
+          <label><input type="checkbox" name="tag" value="Caminé después"> Caminé después</label>
+          <label><input type="checkbox" name="tag" value="Dormí mal"> Dormí mal</label>
+          <label><input type="checkbox" name="tag" value="Estrés"> Estrés</label>
+          <label><input type="checkbox" name="tag" value="Enfermo"> Enfermo</label>
+          <label><input type="checkbox" name="tag" value="Comí tarde"> Comí tarde</label>
+        </fieldset>
+      </div>
+
+      <div class="f-insulin">
+        <label>Tipo de insulina
+          <select name="insulinType">
+            <option value="rapida">Rápida</option>
+            <option value="lenta">Lenta</option>
+          </select>
+        </label>
+        <label>Unidades<input type="number" name="units" step="0.5" inputmode="decimal"></label>
+      </div>
+
+      <div class="f-reading">
+        <label>Glucosa (mg/dL)<input type="number" name="value" inputmode="numeric"></label>
+      </div>
+
+      <label>Notas<textarea name="notes" rows="2"></textarea></label>
+
+      <div class="time-row">
+        <label class="inline"><input type="checkbox" name="late"> Cargar con otra fecha/hora</label>
+        <input type="datetime-local" name="ts" hidden>
+      </div>
+
+      <div class="actions">
+        <button type="button" id="delete-btn" class="danger" hidden>Borrar</button>
+        <span class="spacer"></span>
+        <button type="button" id="cancel-btn">Cancelar</button>
+        <button type="submit" class="primary">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="photo-dialog"><img id="photo-full" alt=""><form method="dialog"><button>Cerrar</button></form></dialog>
+  <div id="toast" role="status"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
