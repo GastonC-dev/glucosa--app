@@ -1,13 +1,54 @@
+// =====================================================================
+// GUÍA RÁPIDA PARA LEER ESTE ARCHIVO
+// Es JavaScript "puro": no usa bibliotecas ni frameworks. El navegador lo
+// ejecuta tal cual, de arriba hacia abajo, cuando se abre index.html.
+//
+// Conceptos que vas a ver mucho:
+//  - const / let: crean variables. const = no se reasigna; let = sí.
+//  - (a, b) => a + b  es una "función flecha": una forma corta de escribir
+//      function (a, b) { return a + b; }
+//  - condicion ? valorSiSi : valorSiNo  es un "if" en una sola línea.
+//  - `Hola ${nombre}`  (con comillas invertidas) es un texto con valores
+//      metidos adentro. Lo usamos para armar HTML desde JavaScript.
+//  - async / await: algunas operaciones tardan (leer la base, comprimir una
+//      foto). "await" espera a que terminen sin congelar la pantalla. Solo se
+//      puede usar await dentro de una función marcada como async.
+//  - Promise: un "te lo doy cuando esté". await espera una Promise.
+//  - x?.y  lee y solo si x existe.   a ?? b  usa b si a es null/undefined.
+//
+// Orden del archivo:
+//  1. Base de datos (guardar y leer registros)
+//  2. Ajustes y utilidades (funciones chiquitas que se usan en todos lados)
+//  3. Cálculos (suba de una comida, promedios)
+//  4. Dibujar en pantalla (tarjetas, gráficos, cada pestaña)
+//  5. Formulario (abrir, completar, guardar)
+//  6. Eventos (qué pasa cuando tocás cada botón)
+//  7. Exportar / importar
+// =====================================================================
 'use strict';
 /* Glucosa: diario personal de comidas, glucosa e insulina. Todo se guarda en IndexedDB del celular. */
 
+// Constantes generales. MIN = un minuto en milisegundos (JavaScript mide el
+// tiempo en milisegundos desde 1970; a ese número le decimos "ts").
 const VERSION = '0.1.0';
 const DB_NAME = 'glucosa';
 const STORE = 'entries';
 const MIN = 60 * 1000;
 
+// =====================================================================
+// 1. BASE DE DATOS
+// Usamos IndexedDB, una base de datos que trae el navegador. Vive en el
+// celular. Tiene un "almacén" (STORE) llamado 'entries' donde cada registro
+// es un objeto como:
+//   { id: 'abc123', kind: 'meal', ts: 1765382400000, desc: 'Fideos',
+//     gBefore: 120, gNow: 190, g1h: 230, g2h: null, tags: ['Estrés'], photo: <imagen> }
+// kind puede ser 'meal' (comida), 'insulin' (insulina) o 'reading' (medición).
+// Hay un índice por 'ts' para buscar rápido por fecha.
+// =====================================================================
 // ---------- Base de datos ----------
 let dbp;
+// db(): abre la base (la primera vez la crea). Guarda la conexión en dbp
+// para no abrirla de nuevo cada vez.
 function db() {
   if (!dbp) dbp = new Promise((res, rej) => {
     const r = indexedDB.open(DB_NAME, 1);
@@ -20,6 +61,8 @@ function db() {
   });
   return dbp;
 }
+// tx(): ejecuta una operación dentro de una "transacción" (un paquete de
+// cambios que se aplica entero o no se aplica). mode = 'readonly' o 'readwrite'.
 async function tx(mode, fn) {
   const d = await db();
   return new Promise((res, rej) => {
@@ -29,6 +72,11 @@ async function tx(mode, fn) {
     t.onerror = () => rej(t.error);
   });
 }
+// Las 4 operaciones que usa todo el resto del código:
+//   put(registro)  -> guarda (crea, o reemplaza si ya existe ese id)
+//   del(id)        -> borra
+//   getOne(id)     -> lee un registro
+//   range(desde, hasta) -> lee todos los registros entre dos horas (ts)
 const put = (e) => tx('readwrite', (s) => s.put(e));
 const del = (id) => tx('readwrite', (s) => s.delete(id));
 const getOne = (id) => tx('readonly', (s) => s.get(id));
@@ -41,12 +89,27 @@ async function range(from, to) {
     r.onerror = () => rej(r.error);
   });
 }
+// all(): lee todos los registros (se usa para exportar).
 const all = () => tx('readonly', (s) => s.getAll());
 
+// =====================================================================
+// 2. AJUSTES Y UTILIDADES
+// Los ajustes (rango objetivo) se guardan aparte, en localStorage: un lugar
+// simple del navegador para guardar textos chicos.
+// =====================================================================
 // ---------- Ajustes ----------
 const settings = Object.assign({ low: 70, high: 180 }, JSON.parse(localStorage.getItem('glucosa.settings') || '{}'));
 const saveSettings = () => localStorage.setItem('glucosa.settings', JSON.stringify(settings));
 
+// Funciones auxiliares cortitas:
+//   $('#id')     -> busca UN elemento del HTML (como en CSS: #id, .clase)
+//   $$('.clase') -> busca TODOS los que coinciden, como lista
+//   num(texto)   -> convierte lo que escribiste en número, o null si está vacío
+//   uid()        -> inventa un id único para un registro nuevo
+//   fmtTime/fmtDate -> formatean horas y fechas para mostrar
+//   esc(texto)   -> "escapa" texto para meterlo en HTML sin romperlo
+//   cls(valor)   -> 'lo' / 'ok' / 'hi' según el rango (para pintar de color)
+//   toast(msg)   -> muestra el cartelito negro de abajo ("Guardado")
 // ---------- Utilidades ----------
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -62,6 +125,13 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 function cls(v) { if (v == null) return ''; return v < settings.low ? 'lo' : v > settings.high ? 'hi' : 'ok'; }
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2200); }
 
+// =====================================================================
+// 3. CÁLCULOS
+// mealPeak = el valor más alto después de comer (actual, 1 h o 2 h).
+// mealRise = cuánto subió: pico menos la glucosa previa.
+// glucosePoints = junta todas las mediciones con su hora, para graficar.
+// stats = promedio, mínimo, máximo y % dentro del rango.
+// =====================================================================
 // Picos y subas de una comida
 function mealPeak(m) { const v = [m.gNow, m.g1h, m.g2h].filter((x) => x != null); return v.length ? Math.max(...v) : null; }
 function mealRise(m) { const p = mealPeak(m); return p != null && m.gBefore != null ? p - m.gBefore : null; }
@@ -88,6 +158,8 @@ function stats(pts) {
   return { n: vs.length, avg: Math.round(avg), min: Math.min(...vs), max: Math.max(...vs), tir: Math.round((inR / vs.length) * 100) };
 }
 
+// Fotos: antes de guardar una foto la achicamos (máx. 1280 px) para que no
+// ocupe tanto. photoURL() crea una dirección temporal para mostrarla.
 // ---------- Fotos ----------
 async function compressImage(file, maxSide = 1280, quality = 0.8) {
   const bmp = await createImageBitmap(file);
@@ -105,6 +177,12 @@ function photoURL(e) {
 }
 function dropURL(id) { if (urls.has(id)) { URL.revokeObjectURL(urls.get(id)); urls.delete(id); } }
 
+// =====================================================================
+// 4. DIBUJAR EN PANTALLA
+// Estas funciones reciben datos y DEVUELVEN TEXTO HTML. Después ese texto se
+// mete en la página con elemento.innerHTML = texto.
+// itemHTML(registro) -> la tarjeta de un registro en la lista.
+// =====================================================================
 // ---------- Render de items ----------
 function itemHTML(e) {
   const time = fmtTime(e.ts);
@@ -137,6 +215,7 @@ function itemHTML(e) {
     <div class="m">${time}${e.notes ? ' · ' + esc(e.notes) : ''}</div></div></div>`;
 }
 
+// summaryHTML(): los cuadritos de promedio, % en rango, mín–máx, etc.
 function summaryHTML(entries) {
   const s = stats(glucosePoints(entries));
   const ins = entries.filter((e) => e.kind === 'insulin');
@@ -153,6 +232,9 @@ function summaryHTML(entries) {
   ].join('');
 }
 
+// Gráfico del día: se dibuja con SVG (un dibujo hecho de texto: líneas,
+// círculos y rectángulos con coordenadas). x() convierte una hora en posición
+// horizontal; y() convierte mg/dL en posición vertical.
 // ---------- Gráfico del día (SVG) ----------
 function dayChart(entries, start) {
   const pts = glucosePoints(entries).filter((p) => p.ts >= start && p.ts < start + 86400000);
@@ -201,6 +283,8 @@ function dailyChart(entries, days) {
   return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Promedio diario con mínimo y máximo">${g}</svg><p class="hint" style="margin:4px 6px">Punto = promedio del día · línea = mínimo a máximo</p>`;
 }
 
+// Cada pestaña tiene su función render...(): lee de la base y dibuja.
+// Son async porque esperan (await) a la base de datos.
 // ---------- Vistas ----------
 async function renderInicio() {
   const s = dayStart(Date.now());
@@ -270,6 +354,8 @@ async function renderAnalisis() {
     : '<p class="hint">Marcá factores al cargar comidas para ver comparaciones.</p>';
 }
 
+// show(): cambia de pestaña. refresh(): vuelve a dibujar la pestaña actual
+// (se llama después de guardar o borrar algo).
 const renders = { inicio: renderInicio, historial: renderHistorial, analisis: renderAnalisis, ajustes: renderAjustes };
 let current = 'inicio';
 function show(view) {
@@ -286,6 +372,11 @@ function renderAjustes() {
   $('#version').textContent = 'Versión ' + VERSION;
 }
 
+// =====================================================================
+// 5. FORMULARIO (el mismo sirve para comida, insulina y medición)
+// openForm(kind, id): si viene id, carga ese registro para editarlo; si no,
+// lo deja vacío para uno nuevo. Muestra solo la parte que corresponde a kind.
+// =====================================================================
 // ---------- Formulario ----------
 const form = $('#entry-form');
 let pendingPhoto; // undefined = sin cambio, null = quitar, Blob = nueva
@@ -316,10 +407,12 @@ async function openForm(kind, id) {
   }
   $('#form-dialog').showModal();
 }
+// Al tildar "Cargar con otra fecha/hora" aparece el selector de fecha.
 form.late.addEventListener('change', () => {
   form.ts.hidden = !form.late.checked;
   if (form.late.checked && !form.ts.value) form.ts.value = toLocalInput(Date.now());
 });
+// Cuando elegís o sacás una foto: la comprimimos y mostramos la vista previa.
 form.photo.addEventListener('change', async () => {
   const f = form.photo.files[0]; if (!f) return;
   try { pendingPhoto = await compressImage(f); } catch { pendingPhoto = f; }
@@ -332,6 +425,14 @@ $('#delete-btn').addEventListener('click', async () => {
   dropURL(form.id.value); await del(form.id.value);
   $('#form-dialog').close(); toast('Registro borrado'); refresh();
 });
+// GUARDAR: esto corre cuando tocás "Guardar".
+// Paso a paso:
+//  1. ev.preventDefault() evita que el navegador recargue la página.
+//  2. Si estamos editando, leemos el registro viejo (old) de la base.
+//  3. Elegimos la hora: la que cargaste a mano, o la del registro viejo, o ahora.
+//  4. Armamos el objeto e con los datos comunes (id, tipo, hora, notas).
+//  5. Según el tipo, le agregamos los campos propios y validamos.
+//  6. put(e) lo guarda en la base. Cerramos el formulario y redibujamos.
 form.addEventListener('submit', async (ev) => {
   ev.preventDefault();
   const kind = form.kind.value;
@@ -358,6 +459,11 @@ form.addEventListener('submit', async (ev) => {
   $('#form-dialog').close(); toast('Guardado'); refresh();
 });
 
+// =====================================================================
+// 6. EVENTOS: "cuando pase X, hacé Y".
+// elemento.addEventListener('click', funcion) = al tocar el elemento, corré
+// la función. Acá se conectan los botones del HTML con el código de arriba.
+// =====================================================================
 // ---------- Eventos generales ----------
 $$('.tabs button').forEach((b) => b.addEventListener('click', () => show(b.dataset.view)));
 $$('[data-open]').forEach((b) => b.addEventListener('click', () => openForm(b.dataset.open)));
@@ -386,6 +492,10 @@ $('#save-settings').addEventListener('click', () => {
   settings.low = lo; settings.high = hi; saveSettings(); toast('Rango guardado');
 });
 
+// =====================================================================
+// 7. EXPORTAR / IMPORTAR
+// CSV = planilla para el médico. JSON = copia completa (fotos incluidas).
+// =====================================================================
 // ---------- Exportar / importar ----------
 function download(name, blob) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
